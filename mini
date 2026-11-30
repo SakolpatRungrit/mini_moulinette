@@ -4,7 +4,7 @@
 #   Run `mini --help` for usage.                                               #
 # **************************************************************************** #
 
-VERSION="2.0.0"
+VERSION="2.1.0"
 
 # ---------------------------------------------------------------- paths ----- #
 SOURCE="${BASH_SOURCE[0]}"
@@ -122,7 +122,7 @@ if [ -z "$DAY" ]; then
 		DAY="C${BASH_REMATCH[1]}"
 	else
 		die "can't tell which day this is from the folder name '$base'.
-       Run mini inside your C00..C08 folder, or say the day: mini C04"
+       Run mini inside your C00..C09 folder, or say the day: mini C04"
 	fi
 fi
 
@@ -218,6 +218,148 @@ undefined_symbols() { # functions an object file calls but doesn't define
 	done | sort -u
 }
 
+
+# ----------------------------------------------- C09: libft.a checks -------- #
+# The shell-level checks (does the script / Makefile build libft.a, are the
+# rules right...) count as cases too, so they show up in the score.
+SH_PASS=0; SH_TOTAL=0
+sh_ok()   { SH_PASS=$((SH_PASS + 1)); SH_TOTAL=$((SH_TOTAL + 1))
+	[ "$VERBOSE" = 1 ] && add "    ${C_OK}+ $1${C_RST}"; return 0; }
+sh_ko()   { SH_TOTAL=$((SH_TOTAL + 1)); add "    ${C_KO}x $1${C_RST}"
+	[ -n "${2:-}" ] && add_block "$2" "${3:-10}"; return 0; }
+sh_warn() { WARNS=$((WARNS + 1)); add "    ${C_WARN}! $1${C_RST}"
+	[ -n "${2:-}" ] && add_block "$2" 6; return 0; }
+
+LIB_FUNCS="ft_putchar ft_swap ft_putstr ft_strlen ft_strcmp"
+
+with_timeout() { # make / a script may hang: give them a generous limit
+	if command -v timeout >/dev/null 2>&1; then timeout "$((TIMEOUT * 10))" "$@"
+	elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$((TIMEOUT * 10))" "$@"
+	else "$@"; fi
+}
+
+lib_missing_funcs() { # lib_missing_funcs libft.a -> functions it doesn't define
+	local f defs
+	defs="$(nm "$1" 2>/dev/null | sed -n 's/.* T _\{0,1\}\([A-Za-z_0-9]*\)$/\1/p')"
+	for f in $LIB_FUNCS; do in_list "$f" "$defs" || printf ' %s' "$f"; done
+}
+
+compile_lines() { # how many .c files the compiler calls in a make output touch
+	printf '%s\n' "$1" | grep -E '(^|[[:space:];/])(cc|gcc|clang)[[:space:]]' \
+		| grep -oE '[^[:space:]]+\.c([[:space:]]|$)' | wc -l | tr -d ' '
+}
+
+lib_check_archive() { # lib_check_archive path/libft.a what-built-it
+	local miss
+	if ! ar t "$1" >/dev/null 2>&1; then
+		sh_ko "libft.a is not a real library (ar can't read it)"; return 1
+	fi
+	miss="$(lib_missing_funcs "$1")"
+	if [ -n "$miss" ]; then
+		sh_ko "libft.a is missing:$miss" "inside libft.a: $(ar t "$1" | tr '\n' ' ')"
+		return 1
+	fi
+	sh_ok "libft.a contains $LIB_FUNCS"
+}
+
+# ex00: run libft_creator.sh in a copy of the folder.
+lib_script() { # lib_script student_dir build_dir
+	local sdir="$1" L="$2/lib" f out rc
+	mkdir -p "$L"
+	for f in $FILES; do cp "$sdir/$f" "$L/"; done
+	if [ ! -x "$sdir/libft_creator.sh" ]; then
+		sh_warn "libft_creator.sh is not executable: run chmod +x libft_creator.sh (it may be run as ./libft_creator.sh)"
+		chmod +x "$L/libft_creator.sh"
+	fi
+	head -n 1 "$L/libft_creator.sh" | grep -q '^#!' \
+		|| sh_warn "libft_creator.sh has no #! line at the top (e.g. #!/bin/sh)"
+	out="$(cd "$L" && with_timeout ./libft_creator.sh 2>&1)"; rc=$?
+	if [ "$rc" -ne 0 ]; then
+		sh_ko "./libft_creator.sh failed (exit code $rc)" "$out"; return 1
+	fi
+	if [ ! -f "$L/libft.a" ]; then
+		sh_ko "./libft_creator.sh did not create libft.a" \
+			"files after running it: $(cd "$L" && ls -A | tr '\n' ' ')"; return 1
+	fi
+	sh_ok "./libft_creator.sh creates libft.a"
+	lib_check_archive "$L/libft.a" || return 1
+	for f in -Wall -Wextra -Werror; do
+		grep -q -- "$f" "$L/libft_creator.sh" || { sh_warn "the script doesn't compile with -Wall -Wextra -Werror"; break; }
+	done
+	ls "$L"/*.o >/dev/null 2>&1 && sh_warn "the script leaves .o files behind (most subjects want only libft.a)"
+	out="$(cd "$L" && with_timeout ./libft_creator.sh 2>&1)" \
+		&& sh_ok "running the script a second time works" \
+		|| sh_ko "running the script a second time fails" "$out"
+	return 0
+}
+
+# ex01: the tester gives srcs/ and includes/, the student only gives the Makefile.
+lib_make() { # lib_make student_dir test_dir build_dir
+	local sdir="$1" tdir="$2" L="$3/lib" out n left
+	mkdir -p "$L"
+	cp "$sdir/Makefile" "$L/"
+	cp -R "$tdir/srcs" "$tdir/includes" "$L/"
+	mk() { (cd "$L" && with_timeout make "$@" 2>&1); }
+
+	out="$(mk)" || {
+		sh_ko "make failed" "$out" 12
+		printf '%s' "$out" | grep -q 'ft.h' \
+			&& add "        ${C_WARN}ft.h is in includes/: compile with -I includes${C_RST}"
+		printf '%s' "$out" | grep -qi 'missing separator' \
+			&& add "        ${C_WARN}'missing separator': recipe lines must start with a TAB, not spaces${C_RST}"
+		return 1; }
+	if [ ! -f "$L/libft.a" ]; then
+		sh_ko "make did not create libft.a at the root of ex01/" \
+			"files after make: $(cd "$L" && ls -A | tr '\n' ' ')"; return 1
+	fi
+	sh_ok "make creates libft.a"
+	lib_check_archive "$L/libft.a" || return 1
+	printf '%s\n' "$out" | grep -E '(cc|gcc|clang) ' | grep -- '-Wall' | grep -- '-Wextra' | grep -q -- '-Werror' \
+		&& sh_ok "compiles with -Wall -Wextra -Werror" \
+		|| sh_ko "the .c files are not compiled with -Wall -Wextra -Werror" "$out" 6
+
+	out="$(mk)"
+	n="$(compile_lines "$out")"
+	if [ "$n" -gt 0 ] || printf '%s\n' "$out" | grep -qE '(^|[[:space:]])ar[[:space:]]'; then
+		sh_ko "running make again rebuilds something (nothing changed, it should do nothing)" "$out" 6
+	else
+		sh_ok "no relink: a second make does nothing"
+	fi
+
+	sleep 1; touch "$L/srcs/ft_strlen.c"
+	out="$(mk)"; n="$(compile_lines "$out")"
+	if [ "$n" -eq 0 ]; then
+		sh_ko "after srcs/ft_strlen.c changed, make rebuilt nothing (libft.a is now out of date)" "$out" 4
+	elif [ "$n" -gt 1 ]; then
+		sh_warn "after only srcs/ft_strlen.c changed, make recompiled $n files (should be just that one)"
+	else
+		sh_ok "after changing one .c, only that file is recompiled"
+	fi
+
+	out="$(mk clean)" || { sh_ko "make clean failed" "$out" 6; }
+	left="$(cd "$L" && find . -name '*.o' | tr '\n' ' ')"
+	if [ -n "$left" ]; then sh_ko "make clean left object files: $left"
+	else sh_ok "make clean removes the .o files"; fi
+	[ -f "$L/libft.a" ] || sh_warn "make clean also deleted libft.a (usually only fclean does)"
+
+	mk >/dev/null
+	out="$(mk fclean)" || { sh_ko "make fclean failed" "$out" 6; }
+	left="$(cd "$L" && find . -name '*.o' -o -name 'libft.a' | tr '\n' ' ')"
+	if [ -n "$left" ]; then sh_ko "make fclean left: $left"
+	else sh_ok "make fclean removes libft.a and the .o files"; fi
+
+	out="$(mk all)"
+	[ -f "$L/libft.a" ] && sh_ok "make all builds libft.a" || sh_ko "make all did not build libft.a" "$out" 6
+	mk fclean >/dev/null
+	out="$(mk libft.a)"
+	[ -f "$L/libft.a" ] && sh_ok "make libft.a builds libft.a" || sh_ko "there is no working libft.a rule" "$out" 6
+	out="$(mk re)"
+	if [ -f "$L/libft.a" ] && [ "$(compile_lines "$out")" -ge 5 ]; then sh_ok "make re rebuilds everything"
+	else sh_ko "make re did not rebuild everything" "$out" 6; fi
+	[ -f "$L/libft.a" ] || { mk >/dev/null; [ -f "$L/libft.a" ] || return 1; }
+	return 0
+}
+
 # Fills STATUS (OK / KO / MISSING), SCORE ("3/4"), WARNS, NORM_FAIL.
 run_exercise() {
 	local ex="$1" tdir="$TESTS/$DAY/$1" sdir="$DIR/$1" b="$BUILD/$1"
@@ -225,7 +367,7 @@ run_exercise() {
 	local srcs="" objs="" forb="" defined="" sym out res pass total warn
 	load_meta "$tdir"
 	mkdir -p "$b"
-	STATUS=KO; SCORE=""; WARNS=0; NORM_FAIL=0; DETAILS=""
+	STATUS=KO; SCORE=""; WARNS=0; NORM_FAIL=0; DETAILS=""; SH_PASS=0; SH_TOTAL=0
 
 	if [ ! -d "$sdir" ]; then
 		STATUS=MISSING; add "        ${C_DIM}no $ex folder${C_RST}"; return
@@ -248,8 +390,10 @@ run_exercise() {
 	fi
 
 	# --- norminette
-	if [ "$HAS_NORM" = 1 ]; then
-		out="$(cd "$sdir" && norminette $FILES 2>&1)"
+	local cfiles=""
+	for f in $FILES; do case "$f" in *.c|*.h) cfiles="$cfiles $f" ;; esac; done
+	if [ "$HAS_NORM" = 1 ] && [ -n "$cfiles" ]; then
+		out="$(cd "$sdir" && norminette $cfiles 2>&1)"
 		if printf '%s\n' "$out" | grep -q 'Error'; then
 			NORM_FAIL=1
 			add "    ${C_KO}x norminette${C_RST}"
@@ -305,8 +449,17 @@ run_exercise() {
 		fi
 	fi
 
+	# --- C09: build libft.a with the student's script or Makefile
+	case "$TYPE" in
+		libscript) lib_script "$sdir" "$b" || { SCORE="$SH_PASS/$SH_TOTAL"; return; } ;;
+		libmake) lib_make "$sdir" "$tdir" "$b" || { SCORE="$SH_PASS/$SH_TOTAL"; return; } ;;
+	esac
+
 	# --- build the tester
 	case "$TYPE" in
+		libscript|libmake)
+			log="$("$TCC" -g $SAN_FLAGS -w ${PROTO:+-include "$b/proto.h"} -I"$b" -I"$FRAMEWORK" -I"$tdir" \
+				"$tdir/test.c" "$b/lib/libft.a" -o "$b/test" 2>&1)" ;;
 		func)
 			log="$("$TCC" -g $SAN_FLAGS -w ${PROTO:+-include "$b/proto.h"} -I"$b" -I"$FRAMEWORK" \
 				-I"$tdir" "$tdir/test.c" $srcs -o "$b/test" 2>&1)" ;;
@@ -369,7 +522,7 @@ run_exercise() {
 		return
 	fi
 	set -- $res
-	pass="$2"; total="$3"; warn="$4"
+	pass="$(( $2 + SH_PASS ))"; total="$(( $3 + SH_TOTAL ))"; warn="$4"
 	WARNS=$((WARNS + warn))
 	SCORE="$pass/$total"
 	if [ "$pass" = "$total" ] && [ "$NORM_FAIL" = 0 ]; then STATUS=OK; fi
@@ -384,6 +537,8 @@ n_ok=0; n_total=0; streak=1; graded=0; first_ko=""; any_norm=0; failed_list=""
 for ex in $ALL_EX; do
 	in_list "$ex" "$EXS" || continue
 	load_meta "$TESTS/$DAY/$ex"; files="$FILES"
+	set -- $FILES
+	[ $# -gt 3 ] && files="$1 + $(($# - 1)) files"
 	run_exercise "$ex"
 	n_total=$((n_total + 1))
 	[ "$NORM_FAIL" = 1 ] && any_norm=1

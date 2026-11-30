@@ -1,6 +1,6 @@
 # mini-moulinette 2
 
-A rebuilt version of [mini-moulinette](https://github.com/k11q/mini-moulinette). It tests your 42 Piscine C exercises (C00 to C08) before you push them.
+A rebuilt version of [mini-moulinette](https://github.com/k11q/mini-moulinette). It tests your 42 Piscine C exercises (C00 to C09) before you push them.
 
 ```
  mini-moulinette  C04  ~/piscine/C04
@@ -70,13 +70,19 @@ mini --help          # every option
        memory error: heap-buffer-overflow (WRITE of size 1) at ft_strdup.c:12 (ft_strdup)
    ```
 
+### C09 (libft.a)
+
+- **ex00**: your `libft_creator.sh` is run in a copy of `ex00/`. It must create `libft.a` holding `ft_putchar`, `ft_swap`, `ft_putstr`, `ft_strlen` and `ft_strcmp`. A test program is then linked against that `libft.a`, so the library itself is tested, not just your `.c` files. You get a warning if the script isn't executable, has no `#!` line, doesn't use `-Wall -Wextra -Werror` or leaves `.o` files behind.
+- **ex01**: you only turn in the `Makefile`. Like the moulinette, mini gives it its own `srcs/` and `includes/ft.h`, then checks `make`, `make all`, `make libft.a`, `make clean`, `make fclean` and `make re`, the `-Wall -Wextra -Werror` flags, that a second `make` does nothing (no relink), and that changing one `.c` recompiles only that file. Then the same function tests run against the `libft.a` it built. Common mistakes get a hint, for example a missing `-I includes` or spaces instead of a tab.
+- **ex02**: `ft_split`, the same tests as C07 ex05.
+
 Your folder is never touched: everything is built in a temp folder and deleted afterwards. The original copied a `mini-moul/` folder into your repo, which you could push by accident.
 
 ## Changes from the original
 
 | | original | mini-moulinette 2 |
 | --- | --- | --- |
-| Coverage | some exercises compile-only (C02 ex12, C08) | real tests for all 68 exercises of C00 to C08, about 900 cases |
+| Coverage | some exercises compile-only (C02 ex12, C08) | real tests for all 71 exercises of C00 to C09, about 1000 cases |
 | A crash | kills the whole exercise's tests | fails one case and names it (segfault, timeout, memory error) |
 | Infinite loop | hangs forever | times out after 3 s |
 | Memory bugs | not detected | AddressSanitizer, with file:line |
@@ -107,11 +113,11 @@ int	main(void)
 }
 ```
 
-The checks are `CHECK_INT`, `CHECK_STR`, `CHECK_MEM`, `CHECK_PTR`, `CHECK_SIGN`, `CHECK_OUTPUT` (what was written to stdout), `CHECK(cond, msg...)` and, for programs, `RUN(...)` + `CHECK_PROG_OUTPUT`. See `framework/mm.h`. Other `// mm:type` values are `prog` (C06) and `header` (C08).
+The checks are `CHECK_INT`, `CHECK_STR`, `CHECK_MEM`, `CHECK_PTR`, `CHECK_SIGN`, `CHECK_OUTPUT` (what was written to stdout), `CHECK(cond, msg...)` and, for programs, `RUN(...)` + `CHECK_PROG_OUTPUT`. See `framework/mm.h`. Other `// mm:type` values are `prog` (C06), `header` (C08), `libscript` and `libmake` (C09).
 
 ## Limits
 
-- Tests cover C00 to C08. C09 to C13 aren't done yet.
+- Tests cover C00 to C09. C10 to C13 aren't done yet.
 - It isn't the real moulinette. Passing here is a strong sign, not a guarantee.
 - AddressSanitizer needs a compiler that supports it. If `cc` doesn't, `gcc` is used automatically for the test build, while your code is still checked with `cc`. If neither has it, you'll see a notice.
 
