@@ -378,6 +378,9 @@ prog_make() { # prog_make student_dir build_dir
 	mkdir -p "$M"
 	cp -R "$sdir"/. "$M"/
 	mkp() { (cd "$M" && with_timeout make "$@" 2>&1); }
+	# the moulinette runs "make clean" then "make" on your fresh folder
+	out="$(mkp clean)" && sh_ok "make clean works on a fresh folder (the moulinette runs it first)" \
+		|| sh_ko "make clean fails on a fresh folder (use rm -f, the moulinette runs make clean first)" "$out" 6
 	mkp fclean >/dev/null
 
 	out="$(mkp)" || {

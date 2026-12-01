@@ -29,6 +29,7 @@ static void	soft_op(const char *a, const char *o, const char *b, const char *exp
 int	main(void)
 {
 	/* the examples from the subject */
+	op("42", "+", "21", "63\n");
 	op("1", "+", "1", "2\n");
 	op("42amis", "-", "--+-20toto12", "62\n");
 	op("1", "p", "1", "0\n");

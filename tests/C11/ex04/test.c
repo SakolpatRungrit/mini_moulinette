@@ -38,7 +38,8 @@ int	main(void)
 	int	neg[] = {-50, -10, 0, 10, 50};
 
 	test("{1, 2, 3, 4, 5}", up, 5, 1);
-	test("{5, 4, 3, 2, 1}  (descending counts as sorted)", down, 5, 1);
+	/* the subject doesn't say which direction: accepting both is the safe choice */
+	test("{5, 4, 3, 2, 1}  (descending: accept both directions, the subject doesn't pick one)", down, 5, 1);
 	test("{7, 7, 7, 7}", same, 4, 1);
 	test("{1, 2, 2, 3, 3}", up_eq, 5, 1);
 	test("{9, 9, 4, 4, 1}", down_eq, 5, 1);
