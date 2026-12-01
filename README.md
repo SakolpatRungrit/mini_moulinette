@@ -1,6 +1,6 @@
 # mini-moulinette 2
 
-A rebuilt version of [mini-moulinette](https://github.com/k11q/mini-moulinette). It tests your 42 Piscine C exercises (C00 to C09) before you push them.
+A rebuilt version of [mini-moulinette](https://github.com/k11q/mini-moulinette). It tests your 42 Piscine C exercises (C00 to C09, and C11) before you push them.
 
 ```
  mini-moulinette  C04  ~/piscine/C04
@@ -76,13 +76,18 @@ mini --help          # every option
 - **ex01**: you only turn in the `Makefile`. Like the moulinette, mini gives it its own `srcs/` and `includes/ft.h`, then checks `make`, `make all`, `make libft.a`, `make clean`, `make fclean` and `make re`, the `-Wall -Wextra -Werror` flags, that a second `make` does nothing (no relink), and that changing one `.c` recompiles only that file. Then the same function tests run against the `libft.a` it built. Common mistakes get a hint, for example a missing `-I includes` or spaces instead of a tab.
 - **ex02**: `ft_split`, the same tests as C07 ex05.
 
+### C11 (function pointers)
+
+- **ex00 to ex04, ex06, ex07**: the tests pass their own callbacks and check how your function uses them: every element in order (`ft_foreach`), a new array that leaves the original alone (`ft_map`), exactly `1` even when `f` returns `42` (`ft_any`), any non-zero counts (`ft_count_if`), and that the `cmp` you were given is really used (`ft_advanced_sort_string_tab`). `ft_is_sort` must accept arrays sorted in **either** direction.
+- **ex05 (`do-op`)**: your own `Makefile` builds `do-op` (any `.c` / `.h` names are fine). mini checks the build, the flags, `clean`, `fclean` and `all`, then runs 40 cases: the subject's examples, every operator, `atoi` rules (`--+-20toto12`), `Stop : division by zero` / `Stop : modulo by zero`, bad operators (`0`) and a wrong number of arguments (prints nothing). A crash such as dividing by zero is reported as a crash. It can't check that you used an array of function pointers: that's for the evaluator.
+
 Your folder is never touched: everything is built in a temp folder and deleted afterwards. The original copied a `mini-moul/` folder into your repo, which you could push by accident.
 
 ## Changes from the original
 
 | | original | mini-moulinette 2 |
 | --- | --- | --- |
-| Coverage | some exercises compile-only (C02 ex12, C08) | real tests for all 71 exercises of C00 to C09, about 1000 cases |
+| Coverage | some exercises compile-only (C02 ex12, C08) | real tests for all 79 exercises of C00 to C09 and C11, about 1100 cases |
 | A crash | kills the whole exercise's tests | fails one case and names it (segfault, timeout, memory error) |
 | Infinite loop | hangs forever | times out after 3 s |
 | Memory bugs | not detected | AddressSanitizer, with file:line |
@@ -113,11 +118,11 @@ int	main(void)
 }
 ```
 
-The checks are `CHECK_INT`, `CHECK_STR`, `CHECK_MEM`, `CHECK_PTR`, `CHECK_SIGN`, `CHECK_OUTPUT` (what was written to stdout), `CHECK(cond, msg...)` and, for programs, `RUN(...)` + `CHECK_PROG_OUTPUT`. See `framework/mm.h`. Other `// mm:type` values are `prog` (C06), `header` (C08), `libscript` and `libmake` (C09).
+The checks are `CHECK_INT`, `CHECK_STR`, `CHECK_MEM`, `CHECK_PTR`, `CHECK_SIGN`, `CHECK_OUTPUT` (what was written to stdout), `CHECK(cond, msg...)` and, for programs, `RUN(...)` + `CHECK_PROG_OUTPUT`. See `framework/mm.h`. Other `// mm:type` values are `prog` (C06), `header` (C08), `libscript` and `libmake` (C09), and `progmake` (C11 ex05).
 
 ## Limits
 
-- Tests cover C00 to C09. C10 to C13 aren't done yet.
+- Tests cover C00 to C09 and C11. C10, C12 and C13 aren't done yet.
 - It isn't the real moulinette. Passing here is a strong sign, not a guarantee.
 - AddressSanitizer needs a compiler that supports it. If `cc` doesn't, `gcc` is used automatically for the test build, while your code is still checked with `cc`. If neither has it, you'll see a notice.
 

@@ -4,7 +4,7 @@
 #   Run `mini --help` for usage.                                               #
 # **************************************************************************** #
 
-VERSION="2.1.0"
+VERSION="2.2.0"
 
 # ---------------------------------------------------------------- paths ----- #
 SOURCE="${BASH_SOURCE[0]}"
@@ -65,10 +65,22 @@ load_meta() { # load_meta test_dir
 	ALLOWED="$(meta allowed "$1/test.c" | tr '\n' ' ' | sed 's/ *$//')"
 	TYPE="$(meta type "$1/test.c")"; TYPE="${TYPE:-func}"
 	PROTO="$(meta proto "$1/test.c")"
+	EXTRA="$(meta extra "$1/test.c" | tr '\n' ' ')"   # extra files the student may add (C11 ex05)
+	PNAME="$(meta name "$1/test.c")"                  # program built by the student's Makefile
+}
+
+matches_extra() { # matches_extra filename -> is it one of the allowed extra patterns?
+	local pat
+	set -f
+	for pat in $EXTRA; do
+		case "$1" in $pat) set +f; return 0 ;; esac
+	done
+	set +f
+	return 1
 }
 
 list_tests() {
-	local day ex FILES ALLOWED TYPE PROTO
+	local day ex FILES ALLOWED TYPE PROTO EXTRA PNAME
 	for day in "$TESTS"/C*; do
 		printf '%s%s%s ' "$C_BOLD" "$(basename "$day")" "$C_RST"
 		for ex in "$day"/ex*; do
@@ -122,7 +134,7 @@ if [ -z "$DAY" ]; then
 		DAY="C${BASH_REMATCH[1]}"
 	else
 		die "can't tell which day this is from the folder name '$base'.
-       Run mini inside your C00..C09 folder, or say the day: mini C04"
+       Run mini inside your C00..C11 folder, or say the day: mini C04"
 	fi
 fi
 
@@ -360,10 +372,57 @@ lib_make() { # lib_make student_dir test_dir build_dir
 	return 0
 }
 
+# C11 ex05: build the program with the student's own Makefile, check its rules.
+prog_make() { # prog_make student_dir build_dir
+	local sdir="$1" M="$2/mk" out left
+	mkdir -p "$M"
+	cp -R "$sdir"/. "$M"/
+	mkp() { (cd "$M" && with_timeout make "$@" 2>&1); }
+	mkp fclean >/dev/null
+
+	out="$(mkp)" || {
+		sh_ko "make failed" "$out" 12
+		printf '%s' "$out" | grep -qi 'missing separator' \
+			&& add "        ${C_WARN}'missing separator': recipe lines must start with a TAB, not spaces${C_RST}"
+		return 1; }
+	if [ ! -x "$M/$PNAME" ]; then
+		sh_ko "make did not create ./$PNAME" "files after make: $(cd "$M" && ls -A | tr '\n' ' ')"
+		return 1
+	fi
+	sh_ok "make builds ./$PNAME"
+	printf '%s\n' "$out" | grep -E '(cc|gcc|clang) ' | grep -- '-Wall' | grep -- '-Wextra' | grep -q -- '-Werror' \
+		&& sh_ok "compiles with -Wall -Wextra -Werror" \
+		|| sh_ko "the .c files are not compiled with -Wall -Wextra -Werror" "$out" 6
+
+	out="$(mkp)"
+	if [ "$(compile_lines "$out")" -gt 0 ]; then
+		sh_warn "running make again recompiles (nothing changed, it should do nothing)" "$out"
+	else
+		sh_ok "no relink: a second make does nothing"
+	fi
+
+	out="$(mkp clean)" || sh_ko "make clean failed" "$out" 6
+	left="$(cd "$M" && find . -name '*.o' | tr '\n' ' ')"
+	if [ -n "$left" ]; then sh_ko "make clean left object files: $left"
+	else sh_ok "make clean removes the .o files"; fi
+
+	mkp >/dev/null
+	out="$(mkp fclean)" || sh_ko "make fclean failed" "$out" 6
+	left="$(cd "$M" && find . -name '*.o' -o -name "$PNAME" | tr '\n' ' ')"
+	if [ -n "$left" ]; then sh_ko "make fclean left: $left"
+	else sh_ok "make fclean removes ./$PNAME and the .o files"; fi
+
+	out="$(mkp all)"
+	if [ -x "$M/$PNAME" ]; then sh_ok "make all builds ./$PNAME"
+	else sh_ko "make all did not build ./$PNAME" "$out" 6; mkp >/dev/null; fi
+	[ -x "$M/$PNAME" ]
+}
+
 # Fills STATUS (OK / KO / MISSING), SCORE ("3/4"), WARNS, NORM_FAIL.
 run_exercise() {
 	local ex="$1" tdir="$TESTS/$DAY/$1" sdir="$DIR/$1" b="$BUILD/$1"
-	local FILES="" ALLOWED="" TYPE="func" PROTO="" f missing="" extra="" log
+	local FILES="" ALLOWED="" TYPE="func" PROTO="" EXTRA="" PNAME="" f missing="" extra="" log
+	local dyn="" progpath="$BUILD/$1/prog"
 	local srcs="" objs="" forb="" defined="" sym out res pass total warn
 	load_meta "$tdir"
 	mkdir -p "$b"
@@ -382,16 +441,24 @@ run_exercise() {
 	fi
 	for f in "$sdir"/* "$sdir"/.[!.]*; do
 		[ -e "$f" ] || continue
-		in_list "$(basename "$f")" "$FILES" || extra="$extra $(basename "$f")"
+		in_list "$(basename "$f")" "$FILES" || matches_extra "$(basename "$f")" \
+			|| extra="$extra $(basename "$f")"
 	done
 	if [ -n "$extra" ]; then
 		WARNS=$((WARNS + 1))
-		add "    ${C_WARN}! extra file(s) in $ex/:$extra (only $FILES should be pushed)${C_RST}"
+		add "    ${C_WARN}! extra file(s) in $ex/:$extra (only $FILES${EXTRA:+ and $EXTRA}should be pushed)${C_RST}"
+	fi
+	# C11 ex05: the student chooses the .c / .h names, so take whatever is there
+	if [ "$TYPE" = progmake ]; then
+		for f in "$sdir"/*.c "$sdir"/*.h; do [ -f "$f" ] && dyn="$dyn $(basename "$f")"; done
+		if [ -z "$(printf '%s\n' $dyn | grep '\.c$')" ]; then
+			add "    ${C_KO}x no .c files in $ex/${C_RST}"; return
+		fi
 	fi
 
 	# --- norminette
 	local cfiles=""
-	for f in $FILES; do case "$f" in *.c|*.h) cfiles="$cfiles $f" ;; esac; done
+	for f in $FILES $dyn; do case "$f" in *.c|*.h) cfiles="$cfiles $f" ;; esac; done
 	if [ "$HAS_NORM" = 1 ] && [ -n "$cfiles" ]; then
 		out="$(cd "$sdir" && norminette $cfiles 2>&1)"
 		if printf '%s\n' "$out" | grep -q 'Error'; then
@@ -405,10 +472,10 @@ run_exercise() {
 	if [ -n "$PROTO" ]; then
 		printf '#ifndef MM_PROTO_H\n# define MM_PROTO_H\n%s\n#endif\n' "$PROTO" > "$b/proto.h"
 	fi
-	for f in $FILES; do
+	for f in $FILES $dyn; do
 		case "$f" in *.c) ;; *) continue ;; esac
 		srcs="$srcs $sdir/$f"
-		log="$("$CC" -Wall -Wextra -Werror ${PROTO:+-include "$b/proto.h"} -I"$tdir" \
+		log="$("$CC" -Wall -Wextra -Werror ${PROTO:+-include "$b/proto.h"} -I"$tdir" -I"$sdir" \
 			-c "$sdir/$f" -o "$b/${f%.c}.o" 2>&1)"
 		if [ $? -ne 0 ]; then
 			add "    ${C_KO}x does not compile with -Wall -Wextra -Werror${C_RST}"
@@ -424,7 +491,7 @@ run_exercise() {
 
 	if [ -n "$objs" ] && [ -z "${NM_MISSING:-}" ]; then
 		# a main() in a function exercise breaks the moulinette's own main
-		if [ "$TYPE" != prog ] && nm $objs 2>/dev/null | grep -qE ' T _?main$'; then
+		if [ "$TYPE" != prog ] && [ "$TYPE" != progmake ] && nm $objs 2>/dev/null | grep -qE ' T _?main$'; then
 			add "    ${C_KO}x your file contains a main() — remove it before pushing${C_RST}"
 			return
 		fi
@@ -453,6 +520,8 @@ run_exercise() {
 	case "$TYPE" in
 		libscript) lib_script "$sdir" "$b" || { SCORE="$SH_PASS/$SH_TOTAL"; return; } ;;
 		libmake) lib_make "$sdir" "$tdir" "$b" || { SCORE="$SH_PASS/$SH_TOTAL"; return; } ;;
+		progmake) progpath="$b/mk/$PNAME"
+			prog_make "$sdir" "$b" || { SCORE="$SH_PASS/$SH_TOTAL"; return; } ;;
 	esac
 
 	# --- build the tester
@@ -463,6 +532,8 @@ run_exercise() {
 		func)
 			log="$("$TCC" -g $SAN_FLAGS -w ${PROTO:+-include "$b/proto.h"} -I"$b" -I"$FRAMEWORK" \
 				-I"$tdir" "$tdir/test.c" $srcs -o "$b/test" 2>&1)" ;;
+		progmake)
+			log="$("$TCC" -g -w -I"$FRAMEWORK" -I"$tdir" "$tdir/test.c" -o "$b/test" 2>&1)" ;;
 		prog)
 			log="$("$TCC" -g $SAN_FLAGS -w $srcs -o "$b/prog" 2>&1)" && \
 			log="$("$TCC" -g -w -I"$FRAMEWORK" -I"$tdir" "$tdir/test.c" -o "$b/test" 2>&1)" ;;
@@ -512,7 +583,7 @@ run_exercise() {
 
 	# --- run
 	out="$(cd "$b" && MM_COLOR="$MM_COLOR" MM_VERBOSE="$VERBOSE" MM_TIMEOUT="$TIMEOUT" \
-		MM_SRC_DIR="$sdir" MM_PROG="$b/prog" "$b/test" 2>"$b/stderr")"
+		MM_SRC_DIR="$sdir" MM_PROG="$progpath" "$b/test" 2>"$b/stderr")"
 	res="$(printf '%s\n' "$out" | grep '^@@RESULT ' | tail -n 1)"
 	out="$(printf '%s\n' "$out" | grep -v '^@@RESULT ')"
 	[ -n "$out" ] && DETAILS="$DETAILS$out"$'\n'
