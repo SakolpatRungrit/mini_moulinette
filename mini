@@ -425,7 +425,7 @@ prog_make() { # prog_make student_dir build_dir
 run_exercise() {
 	local ex="$1" tdir="$TESTS/$DAY/$1" sdir="$DIR/$1" b="$BUILD/$1"
 	local FILES="" ALLOWED="" TYPE="func" PROTO="" EXTRA="" PNAME="" f missing="" extra="" log
-	local dyn="" progpath="$BUILD/$1/prog"
+	local dyn="" incs="" progpath="$BUILD/$1/prog"
 	local srcs="" objs="" forb="" defined="" sym out res pass total warn
 	load_meta "$tdir"
 	mkdir -p "$b"
@@ -444,6 +444,12 @@ run_exercise() {
 	fi
 	for f in "$sdir"/* "$sdir"/.[!.]*; do
 		[ -e "$f" ] || continue
+		if [ -d "$f" ] && [ -n "$EXTRA" ]; then   # C11 ex05: folders like srcs/ and include/ are fine
+			for g in $(cd "$sdir" && find "$(basename "$f")" -type f); do
+				matches_extra "$(basename "$g")" || extra="$extra $g"
+			done
+			continue
+		fi
 		in_list "$(basename "$f")" "$FILES" || matches_extra "$(basename "$f")" \
 			|| extra="$extra $(basename "$f")"
 	done
@@ -453,7 +459,8 @@ run_exercise() {
 	fi
 	# C11 ex05: the student chooses the .c / .h names, so take whatever is there
 	if [ "$TYPE" = progmake ]; then
-		for f in "$sdir"/*.c "$sdir"/*.h; do [ -f "$f" ] && dyn="$dyn $(basename "$f")"; done
+		dyn="$(cd "$sdir" && find . -type f \( -name '*.c' -o -name '*.h' \) | sed 's#^\./##' | sort | tr '\n' ' ')"
+		for f in $dyn; do case "$f" in *.h) incs="$incs -I$sdir/$(dirname "$f")" ;; esac; done
 		if [ -z "$(printf '%s\n' $dyn | grep '\.c$')" ]; then
 			add "    ${C_KO}x no .c files in $ex/${C_RST}"; return
 		fi
@@ -478,7 +485,8 @@ run_exercise() {
 	for f in $FILES $dyn; do
 		case "$f" in *.c) ;; *) continue ;; esac
 		srcs="$srcs $sdir/$f"
-		log="$("$CC" -Wall -Wextra -Werror ${PROTO:+-include "$b/proto.h"} -I"$tdir" -I"$sdir" \
+		mkdir -p "$b/$(dirname "$f")"
+		log="$("$CC" -Wall -Wextra -Werror ${PROTO:+-include "$b/proto.h"} -I"$tdir" -I"$sdir" $incs \
 			-c "$sdir/$f" -o "$b/${f%.c}.o" 2>&1)"
 		if [ $? -ne 0 ]; then
 			add "    ${C_KO}x does not compile with -Wall -Wextra -Werror${C_RST}"
